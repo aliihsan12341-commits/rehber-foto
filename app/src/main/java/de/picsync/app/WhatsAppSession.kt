@@ -51,7 +51,7 @@ class WhatsAppSession(context: Context) : Listener {
         val c = try {
             clientLock.withLock { client ?: Bridge.newClient(dbPath, this).also { client = it } }
         } catch (e: Exception) {
-            fail("Datenbank konnte nicht geöffnet werden", e)
+            fail("Veritabanı açılamadı", e)
             return
         }
         if (!c.isPaired) {
@@ -62,7 +62,7 @@ class WhatsAppSession(context: Context) : Listener {
         try {
             c.connect()
         } catch (e: Exception) {
-            fail("Verbindung fehlgeschlagen", e)
+            fail("Bağlantı kurulamadı", e)
         }
     }
 
@@ -76,10 +76,21 @@ class WhatsAppSession(context: Context) : Listener {
             _status.value = Status.Pairing(null)
             KeepAliveService.start(appContext)
             try {
-                requireClient().pairWithPhone(phone)
+                requireClient().pairWithPhone(normalizeOwnNumber(phone))
             } catch (e: Exception) {
-                fail("Kopplung fehlgeschlagen", e)
+                fail("Cihaz bağlanamadı", e)
             }
+        }
+    }
+
+    /** Accepts Turkish local spellings (0532…, 532…) besides the international format. */
+    private fun normalizeOwnNumber(phone: String): String {
+        val digits = phone.filter { it in '0'..'9' }
+        return when {
+            digits.startsWith("00") -> digits.drop(2)
+            digits.length == 11 && digits.startsWith("05") -> "9$digits"
+            digits.length == 10 && digits.startsWith("5") && !phone.trim().startsWith("+") -> "90$digits"
+            else -> digits
         }
     }
 
@@ -95,7 +106,7 @@ class WhatsAppSession(context: Context) : Listener {
             try {
                 client?.logout()
             } catch (e: Exception) {
-                addLog("warn", "Abmelden: ${e.message}")
+                addLog("warn", "Çıkış: ${e.message}")
             }
             resetClient()
         }
@@ -163,15 +174,15 @@ class WhatsAppSession(context: Context) : Listener {
     }
 
     override fun onPaired(jid: String) {
-        addLog("info", "Gekoppelt als $jid")
+        addLog("info", "WhatsApp hesabı bağlandı")
         _status.value = Status.Connecting
     }
 
     override fun onPairError(reason: String) {
         if (_status.value !is Status.Pairing) return
-        val hint = if (reason == "timeout") "Code abgelaufen oder Verbindung unterbrochen" else reason
-        addLog("error", "Kopplung fehlgeschlagen: $reason")
-        _status.value = Status.Error("Kopplung fehlgeschlagen: $hint")
+        val hint = if (reason == "timeout") "Kodun süresi doldu veya bağlantı kesildi" else reason
+        addLog("error", "Cihaz bağlanamadı: $reason")
+        _status.value = Status.Error("Cihaz bağlanamadı: $hint")
     }
 
     override fun onConnected() {
@@ -179,7 +190,7 @@ class WhatsAppSession(context: Context) : Listener {
     }
 
     override fun onLoggedOut() {
-        addLog("warn", "Von WhatsApp abgemeldet")
+        addLog("warn", "WhatsApp oturumu kapatıldı")
         scope.launch { resetClient() }
     }
 

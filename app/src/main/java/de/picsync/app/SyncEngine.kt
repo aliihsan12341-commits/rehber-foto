@@ -14,12 +14,12 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 enum class PreviewStatus(val label: String, val actionable: Boolean) {
-    NEW("Neu", true),
-    REPLACE("Ersetzen", true),
-    KEEP("Eigenes Foto", true),
-    UNCHANGED("Unverändert", false),
-    NO_PICTURE("Kein Bild", false),
-    FAILED("Fehler", false),
+    NEW("Yeni", true),
+    REPLACE("Değiştir", true),
+    KEEP("Kendi fotoğrafı", true),
+    UNCHANGED("Değişmedi", false),
+    NO_PICTURE("Fotoğraf yok", false),
+    FAILED("Hata", false),
 }
 
 data class PreviewItem(
@@ -69,7 +69,7 @@ class SyncEngine(
 
     fun loadPreview(overwriteForeignPhotos: Boolean) {
         if (_state.value.busy) return
-        _state.value = SyncState.Loading("Kontakte lesen")
+        _state.value = SyncState.Loading("Rehber okunuyor")
         KeepAliveService.start(context)
         scope.launch {
             try {
@@ -77,7 +77,7 @@ class SyncEngine(
                 cacheDir.mkdirs()
                 val all = contacts.loadContacts()
 
-                _state.value = SyncState.Loading("WhatsApp-Nummern prüfen")
+                _state.value = SyncState.Loading("WhatsApp numaraları kontrol ediliyor")
                 val byNumber = HashMap<String, MutableList<PhoneContact>>()
                 all.forEach { c -> c.numbers.forEach { byNumber.getOrPut(it) { mutableListOf() } += c } }
                 val jids = session.resolveNumbers(byNumber.keys)
@@ -88,7 +88,7 @@ class SyncEngine(
                 val items = mutableListOf<PreviewItem>()
                 var done = 0
                 for ((jid, group) in byJid) {
-                    _state.value = SyncState.Loading("Profilbilder laden", done, byJid.size)
+                    _state.value = SyncState.Loading("Profil fotoğrafları indiriliyor", done, byJid.size)
                     items += previewGroup(jid, group, overwriteForeignPhotos)
                     done++
                     delay(REQUEST_DELAY_MS)

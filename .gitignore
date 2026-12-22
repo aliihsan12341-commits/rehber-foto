@@ -6,3 +6,8 @@ local.properties
 *.iml
 app/libs/*.aar
 app/libs/*-sources.jar
+
+# İmza anahtarları asla depoya girmemeli
+*.jks
+*.keystore
+imza.properties

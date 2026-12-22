@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity() {
                 contacts = app.contacts,
                 initialOverwrite = prefs.getBoolean(KEY_OVERWRITE, false),
                 onOverwriteChanged = { prefs.edit().putBoolean(KEY_OVERWRITE, it).apply() },
+                initialConsent = prefs.getBoolean(KEY_CONSENT, false),
+                onConsent = { prefs.edit().putBoolean(KEY_CONSENT, true).apply() },
                 hasContactPermission = ::hasContactPermission,
             )
         }
@@ -53,6 +55,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val KEY_CONSENT = "consent_v1"
         private const val KEY_OVERWRITE = "overwrite_foreign"
         val CONTACT_PERMISSIONS = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
     }

@@ -37,7 +37,7 @@ class KeepAliveService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification(describe(app.session.status.value, app.sync.state.value) ?: "Aktiv"),
+            buildNotification(describe(app.session.status.value, app.sync.state.value) ?: "Çalışıyor"),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
         if (!observing) {
@@ -63,17 +63,17 @@ class KeepAliveService : Service() {
 
     /** Notification text, or null if the service is no longer needed. */
     private fun describe(status: Status, sync: SyncState): String? = when {
-        status is Status.Pairing -> status.code?.let { "Kopplungscode: $it" } ?: "Fordere Kopplungscode an…"
-        status == Status.Connecting -> "Verbinde mit WhatsApp…"
+        status is Status.Pairing -> status.code?.let { "Bağlama kodu: $it" } ?: "Bağlama kodu isteniyor…"
+        status == Status.Connecting -> "WhatsApp'a bağlanıyor…"
         sync is SyncState.Loading -> if (sync.total > 0) "${sync.phase} (${sync.done}/${sync.total})" else sync.phase
-        sync is SyncState.Applying -> "Fotos übernehmen (${sync.done}/${sync.total})"
+        sync is SyncState.Applying -> "Fotoğraflar kaydediliyor (${sync.done}/${sync.total})"
         else -> null
     }
 
     private fun buildNotification(text: String): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Kopplung & Sync", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_ID, "Bağlantı ve aktarım", NotificationManager.IMPORTANCE_LOW),
         )
         val open = PendingIntent.getActivity(
             this, 0,
@@ -82,7 +82,7 @@ class KeepAliveService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("PicSync")
+            .setContentTitle("Rehber Foto")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

@@ -43,7 +43,7 @@ import de.picsync.app.decodeScaled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Filter(val label: String) { CHANGES("Vorschläge"), ACTIONABLE("Mit Bild"), ALL("Alle") }
+private enum class Filter(val label: String) { CHANGES("Öneriler"), ACTIONABLE("Fotoğraflı"), ALL("Tümü") }
 
 private const val THUMB_PX = 144
 
@@ -69,7 +69,7 @@ fun PreviewScreen(
     val counts = state.items.groupingBy { it.status }.eachCount()
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Vorschau", style = MaterialTheme.typography.titleMedium)
+        Text("Önizleme", style = MaterialTheme.typography.titleMedium)
         Text(
             PreviewStatus.entries.filter { (counts[it] ?: 0) > 0 }.joinToString(" · ") { "${it.label}: ${counts[it]}" },
             style = MaterialTheme.typography.bodySmall,
@@ -81,12 +81,12 @@ fun PreviewScreen(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${state.selected.size} ausgewählt",
+                "${state.selected.size} seçildi",
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { onSelectAll(visibleSelectable, true) }) { Text("Alle") }
-            TextButton(onClick = { onSelectAll(visibleSelectable, false) }) { Text("Keine") }
+            TextButton(onClick = { onSelectAll(visibleSelectable, true) }) { Text("Hepsini seç") }
+            TextButton(onClick = { onSelectAll(visibleSelectable, false) }) { Text("Temizle") }
         }
         HorizontalDivider()
         LazyColumn(Modifier.weight(1f)) {
@@ -96,9 +96,9 @@ fun PreviewScreen(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onCancel) { Text("Abbrechen") }
+            OutlinedButton(onClick = onCancel) { Text("Vazgeç") }
             Button(onClick = onApply, enabled = state.selected.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                Text("${state.selected.size} Fotos übernehmen")
+                Text("${state.selected.size} fotoğrafı kaydet")
             }
         }
     }
@@ -121,7 +121,7 @@ private fun PreviewRow(item: PreviewItem, selected: Boolean, contacts: ContactRe
             Text(
                 buildString {
                     append(item.status.label)
-                    if (item.excluded) append(" · früher abgewählt")
+                    if (item.excluded) append(" · daha önce istemedin")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = statusColor(item.status),

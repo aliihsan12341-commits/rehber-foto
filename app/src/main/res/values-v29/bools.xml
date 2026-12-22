@@ -1,0 +1,3 @@
+<resources>
+    <bool name="call_photo_supported">true</bool>
+</resources>

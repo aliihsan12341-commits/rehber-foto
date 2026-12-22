@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Contacts
+import android.provider.ContactsContract.PhoneLookup
 import android.provider.ContactsContract.RawContacts
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
@@ -72,6 +73,34 @@ class ContactRepository(private val context: Context) {
         return decodeScaled(bytes, sizePx)
     }
 
+    /** The contact behind an incoming [number], or null if unknown or without a photo. */
+    fun findCaller(number: String): Caller? {
+        val uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        val projection = arrayOf(PhoneLookup.CONTACT_ID, PhoneLookup.DISPLAY_NAME)
+        resolver.query(uri, projection, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val photo = loadFullPhoto(c.getLong(0)) ?: continue
+                return Caller(c.getString(1).orEmpty(), number, photo)
+            }
+        }
+        return null
+    }
+
+    /** Some contact with a photo, to demonstrate the call screen. */
+    fun sampleCaller(): Caller? {
+        val sample = loadContacts().filter { it.hasPhoto }.shuffled().take(10)
+        return sample.firstNotNullOfOrNull { c ->
+            loadFullPhoto(c.id)?.let { Caller(c.name, c.numbers.first(), it) }
+        }
+    }
+
+    /** The largest version of the contact's photo that the phone stores. */
+    private fun loadFullPhoto(contactId: Long): Bitmap? {
+        val uri = ContentUris.withAppendedId(Contacts.CONTENT_URI, contactId)
+        val bytes = Contacts.openContactPhotoInputStream(resolver, uri, true)?.use { it.readBytes() } ?: return null
+        return decodeScaled(bytes, MAX_CALL_PHOTO_PX)
+    }
+
     /** Prefers the Google account, never writes into messenger-owned raw contacts. */
     private fun pickRawContact(contactId: Long): Long? {
         val candidates = mutableListOf<Pair<Long, String?>>()
@@ -99,10 +128,13 @@ class ContactRepository(private val context: Context) {
         return listOf(tm?.simCountryIso, tm?.networkCountryIso, Locale.getDefault().country)
             .firstOrNull { !it.isNullOrBlank() }
             ?.uppercase(Locale.ROOT)
-            ?: "DE"
+            ?: "TR"
     }
 
     private companion object {
+        /** Only halves pictures at least twice this large, so nothing visible is lost. */
+        const val MAX_CALL_PHOTO_PX = 1440
+
         val SKIPPED_ACCOUNT_TYPES = setOf(
             "com.whatsapp",
             "com.whatsapp.w4b",

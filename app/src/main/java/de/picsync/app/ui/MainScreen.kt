@@ -13,9 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,6 +44,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +67,8 @@ fun MainScreen(
     contacts: ContactRepository,
     initialOverwrite: Boolean,
     onOverwriteChanged: (Boolean) -> Unit,
+    initialConsent: Boolean,
+    onConsent: () -> Unit,
     hasContactPermission: () -> Boolean,
 ) {
     val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
@@ -71,11 +78,17 @@ fun MainScreen(
         val syncState by sync.state.collectAsStateWithLifecycle()
         val excludedCount by sync.excludedCount.collectAsStateWithLifecycle()
 
-        Scaffold(topBar = { TopAppBar(title = { Text("PicSync") }) }) { padding ->
+        var consented by rememberSaveable { mutableStateOf(initialConsent) }
+
+        Scaffold(topBar = { TopAppBar(title = { Text("Rehber Foto") }) }) { padding ->
             val content = Modifier
                 .padding(padding)
                 .padding(16.dp)
                 .fillMaxSize()
+            if (!consented) {
+                ConsentScreen(onAccept = { consented = true; onConsent() }, modifier = content)
+                return@Scaffold
+            }
             val preview = syncState as? SyncState.Preview
             if (status == Status.Connected && preview != null) {
                 PreviewScreen(
@@ -89,9 +102,9 @@ fun MainScreen(
                 )
                 return@Scaffold
             }
-            Column(modifier = content, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(modifier = content.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when (val s = status) {
-                    Status.Starting, Status.Connecting -> Busy(if (s == Status.Starting) "Starte…" else "Verbinde mit WhatsApp…")
+                    Status.Starting, Status.Connecting -> Busy(if (s == Status.Starting) "Başlatılıyor…" else "WhatsApp'a bağlanıyor…")
                     Status.NotPaired -> PairCard(onPair = session::pair)
                     is Status.Pairing -> PairingCodeCard(s.code, onCancel = session::cancelPairing)
                     is Status.Error -> ErrorCard(s.message, onRetry = session::reconnect)
@@ -107,9 +120,49 @@ fun MainScreen(
                         onLogout = session::logout,
                     )
                 }
-                LogView(log, Modifier.weight(1f))
+                CallPhotoCard(contacts)
+                LogView(log, Modifier.height(160.dp))
             }
         }
+    }
+}
+
+/** Shown once before anything contacts WhatsApp through a linked device. */
+@Composable
+private fun ConsentScreen(onAccept: () -> Unit, modifier: Modifier = Modifier) {
+    var understood by rememberSaveable { mutableStateOf(false) }
+    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Başlamadan önce", style = MaterialTheme.typography.headlineSmall)
+        Text("Bu uygulama, rehberindeki kişilere WhatsApp profil fotoğraflarını ekler. Hangilerinin kaydedileceğini sen seçersin.")
+
+        Text("Risk", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Rehber Foto resmi bir WhatsApp uygulaması değildir; WhatsApp veya Meta ile bağlantısı yoktur. " +
+                "Hesabına bağlı cihaz olarak eklenir. WhatsApp resmi olmayan uygulamalara izin vermez ve " +
+                "bunları kullanan hesapları geçici veya kalıcı olarak kısıtlayabilir.",
+        )
+
+        Text("Gizlilik", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "• Rehberindeki numaralar, WhatsApp kullanıp kullanmadıklarını öğrenmek için yalnızca WhatsApp'a gönderilir.\n" +
+                "• Uygulamanın kendi sunucusu yoktur; geliştiriciye hiçbir bilgi gitmez, reklam ve izleme yoktur.\n" +
+                "• Bağlı cihaz olduğu için yeni mesajlar teknik olarak bu uygulamaya da ulaşır; uygulama bunları göstermez, saklamaz ve başka yere göndermez. Sohbet geçmişin indirilmez.\n" +
+                "• Fotoğraflar telefon rehberine yazılır. Kişilerin Google hesabındaysa Google'a da eşitlenir.\n" +
+                "• Tam ekran arama açıksa arayan numara yalnızca telefonunda, rehberindeki kişiyi bulmak için kullanılır; kaydedilmez. Hazır mesaj yalnızca sen dokununca gider.\n" +
+                "• Bağlantıyı uygulamadan veya WhatsApp > Bağlı cihazlar'dan istediğin an kesebilirsin.",
+        )
+        Text("Fotoğraflar kişilere aittir. Yalnızca kendi rehberin için kullan, başkalarıyla paylaşma.")
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(value = understood, role = Role.Checkbox, onValueChange = { understood = it }),
+        ) {
+            Checkbox(checked = understood, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+            Text("Riski ve gizlilik bilgisini okudum, kabul ediyorum.", modifier = Modifier.weight(1f))
+        }
+        Button(onClick = onAccept, enabled = understood, modifier = Modifier.fillMaxWidth()) { Text("Devam et") }
     }
 }
 
@@ -126,22 +179,22 @@ private fun PairCard(onPair: (String) -> Unit) {
     var phone by rememberSaveable { mutableStateOf("") }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Mit WhatsApp koppeln", style = MaterialTheme.typography.titleMedium)
+            Text("WhatsApp'a bağlan", style = MaterialTheme.typography.titleMedium)
             Text(
-                "PicSync meldet sich als verknüpftes Gerät an (wie WhatsApp Web). " +
-                    "Gib deine eigene Nummer im internationalen Format ein.",
+                "Rehber Foto, WhatsApp Web gibi bağlı cihaz olarak eklenir. " +
+                    "Kendi WhatsApp numaranı yaz.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             OutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
-                label = { Text("Eigene Nummer, z. B. +49 176 1234567") },
+                label = { Text("Numaran, ör. 0532 123 45 67 veya +49 …") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Button(onClick = { onPair(phone) }, enabled = phone.count(Char::isDigit) >= 8) {
-                Text("Kopplungscode anfordern")
+                Text("Bağlama kodu iste")
             }
         }
     }
@@ -152,23 +205,23 @@ private fun PairingCodeCard(code: String?, onCancel: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (code == null) {
-                Busy("Fordere Kopplungscode an…")
+                Busy("Bağlama kodu isteniyor…")
             } else {
-                Text("Kopplungscode", style = MaterialTheme.typography.titleMedium)
+                Text("Bağlama kodu", style = MaterialTheme.typography.titleMedium)
                 Text(code, fontSize = 36.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 val clipboard = LocalClipboardManager.current
                 OutlinedButton(onClick = { clipboard.setText(AnnotatedString(code.replace("-", ""))) }) {
-                    Text("Code kopieren")
+                    Text("Kodu kopyala")
                 }
                 Text(
-                    "WhatsApp sollte eine Benachrichtigung zeigen. Alternativ: WhatsApp → Einstellungen → " +
-                        "Verknüpfte Geräte → Gerät hinzufügen → „Stattdessen mit Telefonnummer verknüpfen“ " +
-                        "und diesen Code eingeben. Der Code steht auch in der PicSync-Benachrichtigung " +
-                        "und ist etwa 2 Minuten gültig.",
+                    "WhatsApp bir bildirim gösterebilir. Göstermezse: WhatsApp → Bağlı cihazlar → " +
+                        "Cihaz bağla → “Bunun yerine telefon numarasıyla bağla” " +
+                        "yolunu izleyip bu kodu gir. Kod, Rehber Foto bildiriminde de yazar " +
+                        "ve yaklaşık 2 dakika geçerlidir.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            TextButton(onClick = onCancel) { Text("Abbrechen") }
+            TextButton(onClick = onCancel) { Text("Vazgeç") }
         }
     }
 }
@@ -177,9 +230,9 @@ private fun PairingCodeCard(code: String?, onCancel: () -> Unit) {
 private fun ErrorCard(message: String, onRetry: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Fehler", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+            Text("Hata", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
             Text(message)
-            Button(onClick = onRetry) { Text("Erneut versuchen") }
+            Button(onClick = onRetry) { Text("Tekrar dene") }
         }
     }
 }
@@ -207,13 +260,13 @@ private fun SyncCard(
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("✅ Mit WhatsApp verbunden", style = MaterialTheme.typography.titleMedium)
+            Text("✅ WhatsApp'a bağlı", style = MaterialTheme.typography.titleMedium)
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Eigene Fotos zum Ersetzen vorschlagen")
+                    Text("Mevcut fotoğrafları değiştirmeyi öner")
                     Text(
-                        "Aus: Kontakte mit eigenem Foto erscheinen nur als „Eigenes Foto“ und sind nicht vorausgewählt",
+                        "Kapalıyken fotoğrafı olan kişiler kendiliğinden seçilmez",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -231,19 +284,19 @@ private fun SyncCard(
                     else permissionLauncher.launch(MainActivity.CONTACT_PERMISSIONS)
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (state.busy) "Bitte warten…" else "Vorschau laden") }
+            ) { Text(if (state.busy) "Lütfen bekle…" else "Fotoğrafları getir") }
 
             if (permissionDenied) {
-                Text("Ohne Kontakt-Berechtigung geht es nicht.", color = MaterialTheme.colorScheme.error)
+                Text("Kişilere erişim izni olmadan çalışamaz.", color = MaterialTheme.colorScheme.error)
             }
 
             StateView(state, onDismissResult)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onLogout, enabled = !state.busy) { Text("Gerät abmelden") }
+                OutlinedButton(onClick = onLogout, enabled = !state.busy) { Text("WhatsApp bağlantısını kes") }
                 if (excludedCount > 0) {
                     TextButton(onClick = onClearExclusions, enabled = !state.busy) {
-                        Text("$excludedCount abgewählte zurücksetzen")
+                        Text("İstenmeyenleri sıfırla ($excludedCount)")
                     }
                 }
             }
@@ -264,7 +317,7 @@ private fun StateView(state: SyncState, onDismiss: () -> Unit) {
             }
         }
         is SyncState.Applying -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Fotos übernehmen (${state.done}/${state.total})")
+            Text("Fotoğraflar kaydediliyor (${state.done}/${state.total})")
             LinearProgressIndicator(
                 progress = { if (state.total == 0) 1f else state.done.toFloat() / state.total },
                 modifier = Modifier.fillMaxWidth(),
@@ -272,14 +325,14 @@ private fun StateView(state: SyncState, onDismiss: () -> Unit) {
         }
         is SyncState.Done -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Fertig: ${state.updated} Fotos übernommen" +
-                    (if (state.failed > 0) ", ${state.failed} fehlgeschlagen" else "") +
-                    (if (state.excluded > 0) ", ${state.excluded} abgewählt gemerkt" else ""),
+                "Bitti: ${state.updated} fotoğraf kaydedildi" +
+                    (if (state.failed > 0) ", ${state.failed} başarısız" else "") +
+                    (if (state.excluded > 0) ", ${state.excluded} kişi atlandı" else ""),
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onDismiss) { Text("OK") }
+            TextButton(onClick = onDismiss) { Text("Tamam") }
         }
-        is SyncState.Failed -> Text("Abgebrochen: ${state.message}", color = MaterialTheme.colorScheme.error)
+        is SyncState.Failed -> Text("Durdu: ${state.message}", color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -288,7 +341,7 @@ private fun LogView(lines: List<String>, modifier: Modifier = Modifier) {
     val state = rememberLazyListState()
     LaunchedEffect(lines.size) { if (lines.isNotEmpty()) state.scrollToItem(lines.lastIndex) }
     Column(modifier) {
-        Text("Log", style = MaterialTheme.typography.labelLarge)
+        Text("Kayıtlar", style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(4.dp))
         LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             items(lines) { Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
