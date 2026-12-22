@@ -20,13 +20,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,19 +40,18 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import de.picsync.app.CallOverlay
 import de.picsync.app.CallPhoto
 import de.picsync.app.ContactRepository
-import de.picsync.app.QuickReply
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private val CALL_PERMISSIONS = arrayOf(
     Manifest.permission.READ_CONTACTS,
     Manifest.permission.READ_PHONE_STATE,
-    Manifest.permission.ANSWER_PHONE_CALLS,
 )
 
 private enum class Missing(val explain: String, val action: String) {
-    PERMISSIONS("Arayanı tanımak ve düğmelerin çalışması için kişiler ve telefon izni gerekir.", "Telefon iznini ver"),
+    PERMISSIONS("Arayanı tanımak için kişiler ve telefon izni gerekir.", "Telefon iznini ver"),
     OVERLAY("Fotoğrafın arama ekranının üstünde görünmesi için “Diğer uygulamaların üzerinde göster” izni gerekir.", "Üstte gösterme iznini aç"),
     ROLE(
         "Android'in gelen aramaları bildirmesi için bu uygulama “arayan kimliği ve spam” uygulaması olarak seçilmelidir. " +
@@ -70,12 +68,12 @@ private fun firstMissing(context: Context): Missing? = when {
     else -> null
 }
 
-/** Setup of the full-screen caller photo, one permission at a time. */
+/** Setup of the photo during calls, one permission at a time. */
 @Composable
 fun CallPhotoCard(contacts: ContactRepository) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Aramada tam ekran fotoğraf", style = MaterialTheme.typography.titleMedium)
+            Text("Aramada fotoğraf", style = MaterialTheme.typography.titleMedium)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 CallPhotoSettings(contacts)
             } else {
@@ -92,7 +90,8 @@ private fun CallPhotoSettings(contacts: ContactRepository) {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(CallPhoto.isEnabled(context)) }
     var outgoing by remember { mutableStateOf(CallPhoto.isOutgoing(context)) }
-    var fill by remember { mutableStateOf(CallPhoto.isFill(context)) }
+    var toBottom by remember { mutableStateOf(CallPhoto.isToBottom(context)) }
+    var inUse by remember { mutableStateOf(CallPhoto.isWhileInUse(context)) }
     var missing by remember { mutableStateOf(firstMissing(context)) }
     var note by remember { mutableStateOf<String?>(null) }
     val refresh = { missing = firstMissing(context) }
@@ -105,7 +104,11 @@ private fun CallPhotoSettings(contacts: ContactRepository) {
     }
     val settings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
 
-    ToggleRow("Arama gelince fotoğrafı tam ekran göster", null, enabled) {
+    ToggleRow(
+        "Aramalarda fotoğrafı göster",
+        "Telefonunun kendi tuşları altta açık kalır. Arama bitene kadar kalır; ✕ ile kapatabilirsin.",
+        enabled,
+    ) {
         enabled = it
         CallPhoto.setEnabled(context, it)
     }
@@ -124,27 +127,44 @@ private fun CallPhotoSettings(contacts: ContactRepository) {
                 )
             }
         }) { Text(step.action) }
-    } ?: Text("✅ Hazır. Fotoğrafı olan kişilerle aramalarda tam ekran görünür.")
+    } ?: Text("✅ Hazır. Fotoğrafı olan kişilerle aramalarda görünür.")
 
-    ToggleRow(
-        "Ben ararken de göster",
-        "Fotoğraf 8 saniye görünür. Hoparlör ve tuşlar için ekrana dokununca hemen kapanır.",
-        outgoing,
-    ) {
+    var height by remember { mutableIntStateOf(CallPhoto.heightPercent(context)) }
+    Column {
+        Text("Fotoğrafın yüksekliği: %$height")
+        Slider(
+            value = height.toFloat(),
+            onValueChange = { height = it.roundToInt() },
+            onValueChangeFinished = { CallPhoto.setHeightPercent(context, height) },
+            valueRange = CallPhoto.HEIGHTS.first.toFloat()..CallPhoto.HEIGHTS.last.toFloat(),
+        )
+        Text("Arama tuşlarının üstünü kapatıyorsa azalt.", style = MaterialTheme.typography.bodySmall)
+    }
+
+    ToggleRow("Fotoğrafı ekranın altına kadar uzat", "Tuşlar fotoğrafın içinden görünür. Tuşlar zor seçiliyorsa kapat.", toBottom) {
+        toBottom = it
+        CallPhoto.setToBottom(context, it)
+    }
+
+    ToggleRow("Ben ararken de göster", null, outgoing) {
         outgoing = it
         CallPhoto.setOutgoing(context, it)
     }
 
     ToggleRow(
-        "Fotoğrafı tüm ekrana yay",
-        "Kapalı: tam genişlikte ve net, arkası bulanık. Açık: ekranı doldurur, kenarları kırpılır ve biraz yumuşar.",
-        fill,
+        "Telefonu kullanırken gelen aramalarda da göster",
+        "Yalnızca telefonun bu aramaları tam ekran açıyorsa aç (Telefon uygulamasının ayarlarında seçilir). Küçük pencerede " +
+            "açıyorsa fotoğraf Cevapla ve Reddet'in üstünü kapatabilir.",
+        inUse,
     ) {
-        fill = it
-        CallPhoto.setFill(context, it)
+        inUse = it
+        CallPhoto.setWhileInUse(context, it)
     }
 
-    QuickReplySettings()
+    Text(
+        "Fotoğraflar bulanıksa “Fotoğrafları getir”e bir kez bas. Büyük halleri uygulamada saklanır; listeyi onaylaman gerekmez.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 
     if (missing == null || missing == Missing.ROLE) {
         OutlinedButton(onClick = {
@@ -152,64 +172,13 @@ private fun CallPhotoSettings(contacts: ContactRepository) {
                 val sample = withContext(Dispatchers.IO) { runCatching { contacts.sampleCaller() }.getOrNull() }
                 note = when {
                     sample == null -> "Rehberinde fotoğraflı kişi bulunamadı."
-                    !CallOverlay(context.applicationContext, sample, isPreview = true).show() -> "Örnek gösterilemedi."
+                    !CallOverlay(context.applicationContext, sample).show() -> "Örnek gösterilemedi."
                     else -> null
                 }
             }
         }) { Text("Örneğini gör") }
     }
     note?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-}
-
-@Composable
-private fun QuickReplySettings() {
-    val context = LocalContext.current
-    var direct by remember { mutableStateOf(QuickReply.isDirect(context)) }
-    var editing by remember { mutableStateOf(false) }
-    val texts = remember { mutableStateListOf<String>() }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        QuickReply.setDirect(context, granted)
-        direct = granted
-    }
-
-    ToggleRow(
-        "Hazır mesajı doğrudan gönder",
-        "Açık: dokununca SMS hemen gider, operatörün ücret alabilir. Kapalı: mesaj uygulaması hazır metinle açılır.",
-        direct,
-    ) { on ->
-        if (on && !QuickReply.hasPermission(context)) {
-            permission.launch(Manifest.permission.SEND_SMS)
-        } else {
-            QuickReply.setDirect(context, on)
-            direct = on
-        }
-    }
-
-    if (!editing) {
-        TextButton(onClick = {
-            texts.clear()
-            texts.addAll(QuickReply.load(context))
-            while (texts.size < QuickReply.MAX) texts.add("")
-            editing = true
-        }) { Text("Hazır mesajları düzenle") }
-        return
-    }
-    texts.forEachIndexed { i, value ->
-        OutlinedTextField(
-            value = value,
-            onValueChange = { texts[i] = it },
-            label = { Text("Mesaj ${i + 1}") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = {
-            QuickReply.save(context, texts)
-            editing = false
-        }) { Text("Kaydet") }
-        TextButton(onClick = { editing = false }) { Text("Vazgeç") }
-    }
 }
 
 @Composable

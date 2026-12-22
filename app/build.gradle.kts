@@ -21,8 +21,8 @@ android {
         applicationId = "de.picsync.app.tr"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.0-tr"
+        versionCode = 11
+        versionName = "0.6.2-tr"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 

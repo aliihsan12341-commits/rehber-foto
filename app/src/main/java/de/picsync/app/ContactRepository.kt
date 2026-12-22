@@ -11,6 +11,7 @@ import android.provider.ContactsContract.PhoneLookup
 import android.provider.ContactsContract.RawContacts
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
+import java.io.File
 import java.util.Locale
 
 data class PhoneContact(
@@ -24,6 +25,8 @@ data class PhoneContact(
 class ContactRepository(private val context: Context) {
 
     private val resolver = context.contentResolver
+
+    val originals = PhotoStore(File(context.filesDir, "photos"))
 
     /** Contacts with at least one number that could be normalized to E.164. */
     fun loadContacts(): List<PhoneContact> {
@@ -94,8 +97,14 @@ class ContactRepository(private val context: Context) {
         }
     }
 
-    /** The largest version of the contact's photo that the phone stores. */
+    /** The best available version of the contact's photo. */
     private fun loadFullPhoto(contactId: Long): Bitmap? {
+        val phonePhoto = loadPhonePhoto(contactId) ?: return null
+        return originals.best(contactId, phonePhoto, MAX_CALL_PHOTO_PX)
+    }
+
+    /** The photo exactly as the phone has it. */
+    fun loadPhonePhoto(contactId: Long): Bitmap? {
         val uri = ContentUris.withAppendedId(Contacts.CONTENT_URI, contactId)
         val bytes = Contacts.openContactPhotoInputStream(resolver, uri, true)?.use { it.readBytes() } ?: return null
         return decodeScaled(bytes, MAX_CALL_PHOTO_PX)

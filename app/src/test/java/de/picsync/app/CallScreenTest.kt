@@ -2,7 +2,7 @@ package de.picsync.app
 
 import android.app.Activity
 import android.app.Application
-import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,12 +12,11 @@ import android.graphics.Shader
 import android.os.Looper
 import android.os.SystemClock
 import android.telephony.TelephonyManager
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
-import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -36,8 +35,9 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi", application = Application::class)
 class CallScreenTest {
+    private companion object { const val HEIGHT = 2673 * CallPhoto.DEFAULT_HEIGHT / 100 }
+
     private val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-    private var closed = 0
 
     private fun photo() = Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888).also {
         val c = Canvas(it)
@@ -49,64 +49,30 @@ class CallScreenTest {
         p.color = 0xFF2B2B40.toInt(); c.drawOval(120f, 420f, 520f, 800f, p)
     }
 
-    private fun screen(): View {
-        val v = CallOverlay(activity, Caller("Ayşe Yılmaz", "+90 532 000 00 00", photo()), isPreview = true) { closed++ }.buildView()
+    /** The photo exactly as it lies on a 1233x2673 screen; everything outside stays red. */
+    private fun shot(name: String, picture: Bitmap = photo()): Bitmap {
+        val v = CallOverlay(activity, Caller("Ayşe Yılmaz", "+90 532 000 00 00", picture)).buildView(HEIGHT)
         activity.setContentView(v)
         shadowOf(Looper.getMainLooper()).idle()
-        v.measure(exactly(1233), exactly(2673)); v.layout(0, 0, 1233, 2673)
-        return v
+        v.measure(exactly(1233), exactly(HEIGHT)); v.layout(0, 0, 1233, HEIGHT)
+        val b = Bitmap.createBitmap(1233, 2673, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        v.draw(Canvas(b))
+        File("build/shots").apply { mkdirs() }.resolve(name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return b
     }
 
     private fun exactly(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
 
-    private fun all(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
-    private fun View.named(d: String) = all(this).first { it.contentDescription == d }
-    private fun View.labelled(t: String) = all(this).first { it is TextView && it.text.toString() == t }
-
-    private fun View.touch(action: Int, x: Float, y: Float) {
-        val now = SystemClock.uptimeMillis()
-        val e = MotionEvent.obtain(now, now, action, x, y, 0)
-        dispatchTouchEvent(e); e.recycle()
+    private fun windows(seeThrough: Boolean) = WindowInspector.getGlobalWindowViews().filter {
+        val p = it.layoutParams as? WindowManager.LayoutParams
+        p?.type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY &&
+            (p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0) == seeThrough
     }
 
-    private fun shot(v: View, name: String) {
-        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-        v.draw(Canvas(b))
-        File("build/shots").apply { mkdirs() }.resolve(name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    /** The photo windows. The see-through part below must always come and go together with them. */
+    private fun overlays() = windows(seeThrough = false).also {
+        assertEquals(if (CallPhoto.isToBottom(activity)) it.size else 0, windows(seeThrough = true).size)
     }
-
-    @Test fun tapDoesNotTriggerButDragDoes() {
-        for (name in listOf("Cevapla", "Reddet")) {
-            closed = 0
-            val b = screen().named(name)
-            val cx = b.width / 2f; val cy = b.height / 2f
-            b.touch(MotionEvent.ACTION_DOWN, cx, cy); b.touch(MotionEvent.ACTION_UP, cx, cy)
-            assertEquals("tap must not act: $name", 0, closed)
-            b.touch(MotionEvent.ACTION_DOWN, cx, cy); b.touch(MotionEvent.ACTION_MOVE, cx + 100, cy); b.touch(MotionEvent.ACTION_UP, cx + 100, cy)
-            assertEquals("short drag must not act: $name", 0, closed)
-            b.touch(MotionEvent.ACTION_DOWN, cx, cy); b.touch(MotionEvent.ACTION_MOVE, cx + 320, cy); b.touch(MotionEvent.ACTION_MOVE, cx + 340, cy)
-            assertEquals("full drag acts once: $name", 1, closed)
-        }
-    }
-
-    @Test fun messagePanelOpensBySwipeAndTapAndSendsOnce() {
-        val v = screen()
-        val panel = v.findViewWithTag<View>("messages")
-        val handle = v.named("Mesaj gönder")
-        assertEquals(View.GONE, panel.visibility)
-        handle.touch(MotionEvent.ACTION_DOWN, 300f, 100f); handle.touch(MotionEvent.ACTION_MOVE, 300f, -200f)
-        assertEquals(View.VISIBLE, panel.visibility)
-        v.labelled("Vazgeç").performClick()
-        assertEquals(View.GONE, panel.visibility)
-        handle.touch(MotionEvent.ACTION_DOWN, 300f, 100f); handle.touch(MotionEvent.ACTION_UP, 300f, 100f)
-        assertEquals(View.VISIBLE, panel.visibility)
-        val message = v.labelled(QuickReply.DEFAULTS[0])
-        message.performClick(); message.performClick()
-        assertEquals(1, closed)
-    }
-
-    private fun overlays() = WindowInspector.getGlobalWindowViews()
-        .filter { (it.layoutParams as? WindowManager.LayoutParams)?.type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY }
 
     private fun state(s: Int) {
         shadowOf(activity.getSystemService(TelephonyManager::class.java)).setCallState(s)
@@ -121,64 +87,145 @@ class CallScreenTest {
         assertEquals("nothing before the call starts", 0, overlays().size)
     }
 
-    @Test fun outgoingPhotoShowsThenLeavesByItself() {
+    private fun params() = overlays().single().layoutParams as WindowManager.LayoutParams
+
+    @Test fun photoEndsAboveThePhonesButtonsAndLetsTouchesThrough() {
+        for (percent in listOf(55, 40)) {
+            CallPhoto.setHeightPercent(activity, percent)
+            val w = watch(outgoing = true)
+            state(TelephonyManager.CALL_STATE_OFFHOOK)
+            val screen = activity.windowManager.maximumWindowMetrics.bounds.height()
+            assertEquals(screen * percent / 100, params().height)
+            assertEquals(Gravity.TOP, params().gravity)
+            val through = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            assertEquals(through, params().flags and through)
+            state(TelephonyManager.CALL_STATE_IDLE)
+            assertEquals("$w", 0, overlays().size)
+        }
+    }
+
+    @Test fun continuationReachesTheBottomAndLetsEveryTouchThrough() {
+        watch(outgoing = true)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        val screen = activity.windowManager.maximumWindowMetrics.bounds.height()
+        val lower = windows(seeThrough = true).single().layoutParams as WindowManager.LayoutParams
+        assertTrue("no gap to the photo", lower.y < params().height)
+        assertEquals("down to the last line", screen, lower.y + lower.height)
+        assertTrue("Android blocks touches above 0.8, was ${lower.alpha}", lower.alpha <= 0.8f)
+        // Measured on One UI 8 and 8.5: the first button starts at 46 % of the screen.
+        assertTrue(params().height <= screen * 46 / 100)
+    }
+
+    @Test fun continuationCanBeSwitchedOff() {
+        CallPhoto.setToBottom(activity, false)
         watch(outgoing = true)
         state(TelephonyManager.CALL_STATE_OFFHOOK)
         assertEquals(1, overlays().size)
-        shadowOf(Looper.getMainLooper()).idleFor(7, TimeUnit.SECONDS)
-        assertEquals(1, overlays().size)
-        shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+        state(TelephonyManager.CALL_STATE_IDLE)
         assertEquals(0, overlays().size)
     }
 
-    @Test fun outgoingPhotoLeavesOnTouchAndHangUp() {
-        watch(outgoing = true)
-        state(TelephonyManager.CALL_STATE_OFFHOOK)
-        overlays().single().performClick()
-        assertEquals(0, overlays().size)
-        state(TelephonyManager.CALL_STATE_IDLE)
+    @Test fun continuationIsWeakOverTheButtonsAndMatchesThePhotosColours() {
+        val fade = 168
+        val v = CallOverlay(activity, Caller("A", "1", photo())).buildLower(HEIGHT, 2673)
+        val h = 2673 - HEIGHT + fade
+        v.measure(exactly(1233), exactly(h)); v.layout(0, 0, 1233, h)
+        val b = Bitmap.createBitmap(1233, h, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b))
+        assertEquals("solid behind the photo's edge", 255, Color.alpha(b.getPixel(600, 10)))
+        for (y in listOf(fade * 3 / 2 + 5, h / 2, h - 2)) assertTrue("row $y", Color.alpha(b.getPixel(600, y)) in 80..110)
+        val left = b.getPixel(20, h / 2)
+        val right = b.getPixel(1210, h / 2)
+        assertTrue("sides keep their own colour", Color.red(right) > Color.red(left) + 40)
+    }
 
+    @Test fun lowerEdgeFadesAndNothingIsDrawnBelow() {
+        val b = shot("fotograf.png")
+        assertEquals(Color.RED, b.getPixel(600, HEIGHT + 1))
+        assertEquals(Color.RED, b.getPixel(600, 2600))
+        assertTrue("last line is nearly invisible", Color.red(b.getPixel(600, HEIGHT - 1)) > 245)
+        assertTrue("photo itself is solid", Color.red(b.getPixel(20, HEIGHT / 2)) < 200)
+    }
+
+    @Test fun outgoingPhotoStaysUntilHangUp() {
         watch(outgoing = true)
         state(TelephonyManager.CALL_STATE_OFFHOOK)
+        shadowOf(Looper.getMainLooper()).idleFor(10, TimeUnit.MINUTES)
         assertEquals(1, overlays().size)
         state(TelephonyManager.CALL_STATE_IDLE)
         assertEquals(0, overlays().size)
     }
 
-    @Test fun incomingPhotoStaysWhileRingingAndLeavesWhenAnswered() {
+    @Test fun incomingPhotoStaysAfterAnsweringUntilHangUp() {
         watch(outgoing = false)
         state(TelephonyManager.CALL_STATE_RINGING)
-        shadowOf(Looper.getMainLooper()).idleFor(30, TimeUnit.SECONDS)
         assertEquals(1, overlays().size)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        assertEquals(1, overlays().size)
+        state(TelephonyManager.CALL_STATE_IDLE)
+        assertEquals(0, overlays().size)
+    }
+
+    @Test fun rejectedOrMissedCallRemovesThePhoto() {
+        watch(outgoing = false)
+        state(TelephonyManager.CALL_STATE_RINGING)
+        state(TelephonyManager.CALL_STATE_IDLE)
+        assertEquals(0, overlays().size)
+    }
+
+    @Test fun anotherCallerRemovesThePhoto() {
+        for (outgoing in listOf(true, false)) {
+            watch(outgoing)
+            if (!outgoing) state(TelephonyManager.CALL_STATE_RINGING)
+            state(TelephonyManager.CALL_STATE_OFFHOOK)
+            assertEquals(1, overlays().size)
+            state(TelephonyManager.CALL_STATE_RINGING)
+            assertEquals("outgoing=$outgoing", 0, overlays().size)
+        }
+    }
+
+    private fun tap(x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            overlays().single().dispatchTouchEvent(MotionEvent.obtain(now, now, action, x, y, 0))
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun onlyTheCrossClosesItAndThenForTheRestOfTheCall() {
+        watch(outgoing = true)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        val v = overlays().single()
+        val width = 1233
+        v.measure(exactly(width), exactly(HEIGHT)); v.layout(0, 0, width, HEIGHT)
+        for ((x, y) in listOf(600f to 700f, 600f to 200f, 20f to 20f, 1200f to 1100f)) {
+            tap(x, y)
+            assertEquals("photo touched at $x,$y", 1, overlays().size)
+        }
+        val cross = ArrayList<View>().also { v.findViewsWithText(it, "Fotoğrafı kapat", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.single()
+        tap(cross.left + cross.width / 2f, cross.top + cross.height / 2f)
+        assertEquals(0, overlays().size)
         state(TelephonyManager.CALL_STATE_OFFHOOK)
         assertEquals(0, overlays().size)
     }
 
-    @Test fun outgoingScreenHasNoAnswerButtons() {
-        val v = CallOverlay(activity, Caller("Ayşe Yılmaz", "+90 532 000 00 00", photo()), isPreview = false, outgoing = true).buildView()
-        activity.setContentView(v)
-        shadowOf(Looper.getMainLooper()).idle()
-        v.measure(exactly(1233), exactly(2673)); v.layout(0, 0, 1233, 2673)
-        assertTrue(all(v).none { it is SwipeButton })
-        shot(v, "giden.png")
+    @Test fun leavingTheCallScreenClosesIt() {
+        for ((reason, left) in listOf("homekey" to 0, "recentapps" to 0, "voiceinteraction" to 1)) {
+            watch(outgoing = true)
+            state(TelephonyManager.CALL_STATE_OFFHOOK)
+            @Suppress("DEPRECATION")
+            activity.sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).putExtra("reason", reason))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(reason, left, overlays().size)
+            state(TelephonyManager.CALL_STATE_IDLE)
+        }
     }
 
-    @Test fun screenshots() {
-        val v = screen(); shot(v, "arama.png")
-        val b = v.named("Cevapla")
-        b.touch(MotionEvent.ACTION_DOWN, b.width / 2f, b.height / 2f); b.touch(MotionEvent.ACTION_MOVE, b.width / 2f + 200, b.height / 2f)
-        shot(v, "cekerken.png")
-        b.touch(MotionEvent.ACTION_CANCEL, 0f, 0f)
-        v.findViewWithTag<View>("messages").apply { visibility = View.VISIBLE }
-        v.measure(exactly(1233), exactly(2673)); v.layout(0, 0, 1233, 2673)
-        shot(v, "mesaj.png")
-    }
-
-    @Test fun quickRepliesAreSavedAndCleaned() {
-        val c: Context = activity
-        assertEquals(QuickReply.DEFAULTS, QuickReply.load(c))
-        QuickReply.save(c, listOf(" bir\niki ", "", "üç"))
-        assertEquals(listOf("bir iki", "üç"), QuickReply.load(c))
+    @Test fun callThatNeverStartsLeavesNothingBehind() {
+        watch(outgoing = false)
+        shadowOf(Looper.getMainLooper()).idleFor(11, TimeUnit.SECONDS)
+        state(TelephonyManager.CALL_STATE_RINGING)
+        assertEquals(0, overlays().size)
     }
 
     @Test fun enhancerKeepsFlatColorAndSize() {

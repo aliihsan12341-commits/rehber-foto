@@ -1,9 +1,11 @@
 package de.picsync.app
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.Call
 import android.telecom.CallScreeningService
@@ -16,7 +18,7 @@ import kotlin.concurrent.thread
 
 /**
  * Told by the system about every incoming and outgoing call. Never blocks or changes a call; it
- * only looks up the other person's contact photo and shows it full screen.
+ * only looks up the other person's contact photo and shows it above the phone's own buttons.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
 class CallPhotoService : CallScreeningService() {
@@ -30,6 +32,8 @@ class CallPhotoService : CallScreeningService() {
             else -> return
         }
         if (outgoing && !CallPhoto.isOutgoing(this)) return
+        // The answer buttons may be in a small window at the top then; never cover them.
+        if (!outgoing && !CallPhoto.isWhileInUse(this) && inUse()) return
         val number = details.handle?.schemeSpecificPart
         if (number.isNullOrBlank() || !CallPhoto.isEnabled(this) || !Settings.canDrawOverlays(this)) return
 
@@ -41,12 +45,20 @@ class CallPhotoService : CallScreeningService() {
             watcher.onCallerLoaded(caller)
         }
     }
+
+    private fun inUse() = getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 }
 
 object CallPhoto {
     private const val KEY_ENABLED = "call_photo"
     private const val KEY_OUTGOING = "call_photo_outgoing"
-    private const val KEY_FILL = "call_photo_fill"
+    private const val KEY_IN_USE = "call_photo_in_use"
+    private const val KEY_HEIGHT = "call_photo_height"
+    private const val KEY_TO_BOTTOM = "call_photo_to_bottom"
+    /** Samsung's buttons start at 47 % of the screen. Profile photos are square, so this shows nearly all of one. */
+    const val DEFAULT_HEIGHT = 45
+    val HEIGHTS = 30..70
 
     private fun prefs(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -57,15 +69,22 @@ object CallPhoto {
     fun isOutgoing(context: Context) = prefs(context).getBoolean(KEY_OUTGOING, true)
     fun setOutgoing(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_OUTGOING, on).apply()
 
-    /** Crop the picture to the whole screen instead of showing it sharp on a blurred backdrop. */
-    fun isFill(context: Context) = prefs(context).getBoolean(KEY_FILL, false)
-    fun setFill(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_FILL, on).apply()
+    /** Also show it for calls that come in while the phone is being used. */
+    fun isWhileInUse(context: Context) = prefs(context).getBoolean(KEY_IN_USE, false)
+    fun setWhileInUse(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_IN_USE, on).apply()
+
+    /** Let the photo's colours go on behind the phone's buttons. */
+    fun isToBottom(context: Context) = prefs(context).getBoolean(KEY_TO_BOTTOM, true)
+    fun setToBottom(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_TO_BOTTOM, on).apply()
+
+    /** Part of the screen the photo covers, from the top. */
+    fun heightPercent(context: Context) = prefs(context).getInt(KEY_HEIGHT, DEFAULT_HEIGHT).coerceIn(HEIGHTS)
+    fun setHeightPercent(context: Context, percent: Int) = prefs(context).edit().putInt(KEY_HEIGHT, percent).apply()
 }
 
 /**
- * Shows the overlay once the call is under way AND the photo is loaded. Incoming: removed as soon as
- * the call is answered or ends. Outgoing: removed after a few seconds, on touch or when the call ends,
- * because Android does not tell when the other side picks up and the phone's own buttons are needed.
+ * Shows the overlay once the call is under way AND the photo is loaded. It stays until the call ends,
+ * the user closes it with the ✕ or leaves the call screen, or somebody else calls in between.
  * All state is touched on the main thread only.
  */
 internal class CallWatcher(private val context: Context, private val outgoing: Boolean) {
@@ -74,6 +93,7 @@ internal class CallWatcher(private val context: Context, private val outgoing: B
     private var overlay: CallOverlay? = null
     private var caller: Caller? = null
     private var active = false
+    private var answered = false
     private var finished = false
     private var unregister: () -> Unit = {}
 
@@ -87,7 +107,6 @@ internal class CallWatcher(private val context: Context, private val outgoing: B
         }
         // If the call never starts (blocked elsewhere, cancelled), clean up.
         main.postDelayed({ if (!active) finish() }, NO_CALL_TIMEOUT_MS)
-        main.postDelayed({ finish() }, MAX_SHOW_MS)
     }
 
     fun onCallerLoaded(result: Caller?) = main.post {
@@ -100,10 +119,14 @@ internal class CallWatcher(private val context: Context, private val outgoing: B
     private fun onState(state: Int) {
         if (finished) return
         when (state) {
-            // Outgoing: somebody else is calling right now, their call matters more.
-            TelephonyManager.CALL_STATE_RINGING -> if (outgoing) finish() else activate()
-            // Incoming: answered, or already in another call. Leave the phone's own screen alone.
-            TelephonyManager.CALL_STATE_OFFHOOK -> if (outgoing) activate() else finish()
+            // During a call this is somebody else, whose own photo may follow.
+            TelephonyManager.CALL_STATE_RINGING -> if (outgoing || answered) finish() else activate()
+            TelephonyManager.CALL_STATE_OFFHOOK -> when {
+                outgoing -> activate()
+                active -> answered = true
+                // A second call while talking: leave the phone's own screen alone.
+                else -> finish()
+            }
             // The first report may still be "idle" because screening runs before the call starts.
             TelephonyManager.CALL_STATE_IDLE -> if (active) finish()
         }
@@ -117,8 +140,8 @@ internal class CallWatcher(private val context: Context, private val outgoing: B
     private fun showIfReady() {
         val c = caller ?: return
         if (finished || !active || overlay != null) return
-        overlay = CallOverlay(context, c, isPreview = false, outgoing = outgoing, onClosed = ::finish).also {
-            if (!it.show()) finish() else if (outgoing) main.postDelayed({ finish() }, OUTGOING_SHOW_MS)
+        overlay = CallOverlay(context, c, onClosed = ::finish).also {
+            if (!it.show()) finish()
         }
     }
 
@@ -153,7 +176,5 @@ internal class CallWatcher(private val context: Context, private val outgoing: B
 
     private companion object {
         const val NO_CALL_TIMEOUT_MS = 10_000L
-        const val OUTGOING_SHOW_MS = 8_000L
-        const val MAX_SHOW_MS = 90_000L
     }
 }

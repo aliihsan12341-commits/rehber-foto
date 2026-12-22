@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -57,6 +58,7 @@ import de.picsync.app.ContactRepository
 import de.picsync.app.SyncEngine
 import de.picsync.app.SyncState
 import de.picsync.app.WhatsAppSession
+import de.picsync.app.AutoSync
 import de.picsync.app.WhatsAppSession.Status
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,7 +135,7 @@ private fun ConsentScreen(onAccept: () -> Unit, modifier: Modifier = Modifier) {
     var understood by rememberSaveable { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Başlamadan önce", style = MaterialTheme.typography.headlineSmall)
-        Text("Bu uygulama, rehberindeki kişilere WhatsApp profil fotoğraflarını ekler. Hangilerinin kaydedileceğini sen seçersin.")
+        Text("Bu uygulama, rehberindeki kişilere WhatsApp profil fotoğraflarını ekler. Hangilerinin kaydedileceğini sen seçersin; aylık güncellemeyi açarsan sormadan yeniler.")
 
         Text("Risk", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -147,8 +149,8 @@ private fun ConsentScreen(onAccept: () -> Unit, modifier: Modifier = Modifier) {
             "• Rehberindeki numaralar, WhatsApp kullanıp kullanmadıklarını öğrenmek için yalnızca WhatsApp'a gönderilir.\n" +
                 "• Uygulamanın kendi sunucusu yoktur; geliştiriciye hiçbir bilgi gitmez, reklam ve izleme yoktur.\n" +
                 "• Bağlı cihaz olduğu için yeni mesajlar teknik olarak bu uygulamaya da ulaşır; uygulama bunları göstermez, saklamaz ve başka yere göndermez. Sohbet geçmişin indirilmez.\n" +
-                "• Fotoğraflar telefon rehberine yazılır. Kişilerin Google hesabındaysa Google'a da eşitlenir.\n" +
-                "• Tam ekran arama açıksa arayan veya aradığın numara yalnızca telefonunda, rehberindeki kişiyi bulmak için kullanılır; kaydedilmez. Hazır mesaj yalnızca sen dokununca gider.\n" +
+                "• Fotoğraflar telefon rehberine yazılır. Kişilerin Google hesabındaysa Google'a da eşitlenir. Büyük halleri aramalar için yalnızca bu uygulamada saklanır.\n" +
+                "• Aramada fotoğraf açıksa arayan veya aradığın numara yalnızca telefonunda, rehberindeki kişiyi bulmak için kullanılır; kaydedilmez.\n" +
                 "• Bağlantıyı uygulamadan veya WhatsApp > Bağlı cihazlar'dan istediğin an kesebilirsin.",
         )
         Text("Fotoğraflar kişilere aittir. Yalnızca kendi rehberin için kullan, başkalarıyla paylaşma.")
@@ -250,6 +252,7 @@ private fun SyncCard(
     onLogout: () -> Unit,
 ) {
     var overwrite by rememberSaveable { mutableStateOf(initialOverwrite) }
+    val context = LocalContext.current
     var permissionDenied by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -275,6 +278,19 @@ private fun SyncCard(
                     enabled = !state.busy,
                     onCheckedChange = { overwrite = it; onOverwriteChanged(it) },
                 )
+            }
+
+            var auto by remember { mutableStateOf(AutoSync.isEnabled(context)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ayda bir kendiliğinden güncelle")
+                    Text(
+                        "Değişen fotoğraflar yenilenir, fotoğrafı olmayanlara eklenir; sana sorulmaz. Kendi koyduğun fotoğraflara " +
+                            "dokunulmaz. WhatsApp bağlantısı açık kalmalı.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = auto, onCheckedChange = { auto = it; AutoSync.setEnabled(context, it) })
             }
 
             Button(
