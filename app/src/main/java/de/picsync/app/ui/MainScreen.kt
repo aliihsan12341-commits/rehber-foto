@@ -148,7 +148,7 @@ private fun ConsentScreen(onAccept: () -> Unit, modifier: Modifier = Modifier) {
                 "• Uygulamanın kendi sunucusu yoktur; geliştiriciye hiçbir bilgi gitmez, reklam ve izleme yoktur.\n" +
                 "• Bağlı cihaz olduğu için yeni mesajlar teknik olarak bu uygulamaya da ulaşır; uygulama bunları göstermez, saklamaz ve başka yere göndermez. Sohbet geçmişin indirilmez.\n" +
                 "• Fotoğraflar telefon rehberine yazılır. Kişilerin Google hesabındaysa Google'a da eşitlenir.\n" +
-                "• Tam ekran arama açıksa arayan numara yalnızca telefonunda, rehberindeki kişiyi bulmak için kullanılır; kaydedilmez. Hazır mesaj yalnızca sen dokununca gider.\n" +
+                "• Tam ekran arama açıksa arayan veya aradığın numara yalnızca telefonunda, rehberindeki kişiyi bulmak için kullanılır; kaydedilmez. Hazır mesaj yalnızca sen dokununca gider.\n" +
                 "• Bağlantıyı uygulamadan veya WhatsApp > Bağlı cihazlar'dan istediğin an kesebilirsin.",
         )
         Text("Fotoğraflar kişilere aittir. Yalnızca kendi rehberin için kullan, başkalarıyla paylaşma.")

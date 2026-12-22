@@ -41,6 +41,7 @@ class CallOverlay(
     private val context: Context,
     private val caller: Caller,
     private val isPreview: Boolean,
+    private val outgoing: Boolean = false,
     private val onClosed: () -> Unit = {},
 ) {
     private val windows = context.getSystemService(WindowManager::class.java)
@@ -173,11 +174,24 @@ class CallOverlay(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(56), dp(64), dp(56), 0)
-            addView(text(if (isPreview) "Örnek görünüm" else "Gelen arama", 15f, bold = false))
+            addView(text(when {
+                isPreview -> "Örnek görünüm"
+                outgoing -> "Aranıyor…"
+                else -> "Gelen arama"
+            }, 15f, bold = false))
             addView(text(caller.name, 34f, bold = true))
             addView(text(caller.number, 17f, bold = false))
         }
         frame.addView(header, FrameLayout.LayoutParams(match, wrap, Gravity.TOP))
+
+        if (outgoing) {
+            // The call is already running: any touch gives way to the phone's own buttons.
+            frame.contentDescription = "Fotoğrafı kapat"
+            frame.setOnClickListener { close() }
+            val note = text("Hoparlör ve tuşlar için dokun", 15f, bold = false)
+            frame.addView(note, FrameLayout.LayoutParams(match, wrap, Gravity.BOTTOM).apply { bottomMargin = dp(72) })
+            return frame
+        }
 
         val hint = text("Açmak veya reddetmek için düğmeyi çek", 14f, bold = false).apply { alpha = 0f }
         val showHint = {

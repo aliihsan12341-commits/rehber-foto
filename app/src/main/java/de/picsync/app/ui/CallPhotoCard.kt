@@ -91,6 +91,7 @@ private fun CallPhotoSettings(contacts: ContactRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(CallPhoto.isEnabled(context)) }
+    var outgoing by remember { mutableStateOf(CallPhoto.isOutgoing(context)) }
     var fill by remember { mutableStateOf(CallPhoto.isFill(context)) }
     var missing by remember { mutableStateOf(firstMissing(context)) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -123,7 +124,16 @@ private fun CallPhotoSettings(contacts: ContactRepository) {
                 )
             }
         }) { Text(step.action) }
-    } ?: Text("✅ Hazır. Fotoğrafı olan biri aradığında tam ekran görünür.")
+    } ?: Text("✅ Hazır. Fotoğrafı olan kişilerle aramalarda tam ekran görünür.")
+
+    ToggleRow(
+        "Ben ararken de göster",
+        "Fotoğraf 8 saniye görünür. Hoparlör ve tuşlar için ekrana dokununca hemen kapanır.",
+        outgoing,
+    ) {
+        outgoing = it
+        CallPhoto.setOutgoing(context, it)
+    }
 
     ToggleRow(
         "Fotoğrafı tüm ekrana yay",

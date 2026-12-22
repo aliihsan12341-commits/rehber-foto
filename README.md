@@ -21,7 +21,7 @@
 ## Özellikler
 
 - **Profil fotoğrafları:** Rehberindeki kişilerin WhatsApp fotoğraflarını getirir. Eski ve yeni fotoğrafı yan yana görür, hangilerinin kaydedileceğini sen seçersin.
-- **Tam ekran arama:** Rehberinde fotoğrafı olan biri arayınca fotoğrafı bütün ekranda görünür.
+- **Tam ekran arama:** Rehberinde fotoğrafı olan biri arayınca fotoğrafı bütün ekranda görünür. Sen ararken de 8 saniye görünür, dokununca kapanır; istersen kapatabilirsin.
 - **Çekerek açma ve reddetme:** Düğmeler dokunmayla değil çekmeyle çalışır, böylece yanlışlıkla arama açılmaz.
 - **Hazır mesajla reddetme:** Metinleri değiştirebilirsin. İstersen mesaj uygulaması açılır, istersen SMS doğrudan gider (operatör ücreti uygulanabilir).
 - **Daha temiz görüntü:** Fotoğraf, telefonda kaliteli bir yöntemle büyütülür. Yapay zekâ kullanılmaz, yüzler değiştirilmez.
@@ -57,7 +57,7 @@ Bağlantıyı uygulamadan veya WhatsApp'taki *Bağlı cihazlar* listesinden iste
 - Bağlı cihaz olduğu için yeni mesajlar teknik olarak uygulamaya da ulaşır; uygulama bunları göstermez, saklamaz, iletmez. Sohbet geçmişi indirilmez.
 - Oturum bilgisi telefonda, uygulamanın özel alanında durur ve yedeklere eklenmez.
 - Fotoğraflar rehbere yazılır. Kişi Google hesabındaysa **Google'a da eşitlenir**.
-- Arayan numara yalnızca telefonda, rehberdeki kişiyi bulmak için kullanılır.
+- Arayan veya aradığın numara yalnızca telefonda, rehberdeki kişiyi bulmak için kullanılır.
 
 Fotoğraflar kişilerin kendi verisidir. Yalnızca kendi rehberin için, kişisel amaçla kullan.
 

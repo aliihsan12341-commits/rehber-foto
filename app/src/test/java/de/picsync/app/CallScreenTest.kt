@@ -11,9 +11,12 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.os.Looper
 import android.os.SystemClock
+import android.telephony.TelephonyManager
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -27,6 +30,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -99,6 +103,64 @@ class CallScreenTest {
         val message = v.labelled(QuickReply.DEFAULTS[0])
         message.performClick(); message.performClick()
         assertEquals(1, closed)
+    }
+
+    private fun overlays() = WindowInspector.getGlobalWindowViews()
+        .filter { (it.layoutParams as? WindowManager.LayoutParams)?.type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY }
+
+    private fun state(s: Int) {
+        shadowOf(activity.getSystemService(TelephonyManager::class.java)).setCallState(s)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun watch(outgoing: Boolean) = CallWatcher(activity, outgoing).also {
+        state(TelephonyManager.CALL_STATE_IDLE)
+        it.start()
+        it.onCallerLoaded(Caller("Ayşe Yılmaz", "+90 532 000 00 00", photo()))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("nothing before the call starts", 0, overlays().size)
+    }
+
+    @Test fun outgoingPhotoShowsThenLeavesByItself() {
+        watch(outgoing = true)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        assertEquals(1, overlays().size)
+        shadowOf(Looper.getMainLooper()).idleFor(7, TimeUnit.SECONDS)
+        assertEquals(1, overlays().size)
+        shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+        assertEquals(0, overlays().size)
+    }
+
+    @Test fun outgoingPhotoLeavesOnTouchAndHangUp() {
+        watch(outgoing = true)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        overlays().single().performClick()
+        assertEquals(0, overlays().size)
+        state(TelephonyManager.CALL_STATE_IDLE)
+
+        watch(outgoing = true)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        assertEquals(1, overlays().size)
+        state(TelephonyManager.CALL_STATE_IDLE)
+        assertEquals(0, overlays().size)
+    }
+
+    @Test fun incomingPhotoStaysWhileRingingAndLeavesWhenAnswered() {
+        watch(outgoing = false)
+        state(TelephonyManager.CALL_STATE_RINGING)
+        shadowOf(Looper.getMainLooper()).idleFor(30, TimeUnit.SECONDS)
+        assertEquals(1, overlays().size)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        assertEquals(0, overlays().size)
+    }
+
+    @Test fun outgoingScreenHasNoAnswerButtons() {
+        val v = CallOverlay(activity, Caller("Ayşe Yılmaz", "+90 532 000 00 00", photo()), isPreview = false, outgoing = true).buildView()
+        activity.setContentView(v)
+        shadowOf(Looper.getMainLooper()).idle()
+        v.measure(exactly(1233), exactly(2673)); v.layout(0, 0, 1233, 2673)
+        assertTrue(all(v).none { it is SwipeButton })
+        shot(v, "giden.png")
     }
 
     @Test fun screenshots() {
