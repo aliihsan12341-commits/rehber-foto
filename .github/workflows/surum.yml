@@ -1,0 +1,15 @@
+name: surum
+on:
+  push:
+    branches: [gecici-surum]
+permissions:
+  contents: write
+jobs:
+  surum:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "ec6b8dbf9d30716395829f72e31105f46ff5df3fa4e409ac453dd25fa4409818  surum/RehberFoto-0.6.4.apk" | sha256sum -c
+      - run: gh release create v0.6.4 surum/RehberFoto-0.6.4.apk --target main --latest --title "Rehber Foto 0.6.4" --notes-file surum/notlar.md
