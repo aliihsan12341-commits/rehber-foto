@@ -4,6 +4,7 @@
   WhatsApp profil fotoğraflarını Android rehberine ekler ve aramalarda fotoğrafı <b>büyük</b> gösterir.<br>
   Ücretsiz · açık kaynak · reklamsız · kendi sunucusu yok · root gerekmez
 </p>
+<p align="center"><b>Türkçe</b> · <a href="README.en.md">English</a></p>
 <p align="center"><a href="../../releases/latest"><b>⬇️ APK'yı indir</b></a></p>
 
 <p align="center">
@@ -19,7 +20,7 @@
 ## Özellikler
 
 - **Profil fotoğrafları:** Rehberindeki kişilerin WhatsApp fotoğraflarını getirir. Eski ve yeni fotoğrafı yan yana görür, hangilerinin kaydedileceğini sen seçersin.
-- **Aramada büyük fotoğraf:** Rehberinde fotoğrafı olan biri arayınca veya sen onu arayınca fotoğrafı ve adı ekranın üst kısmında görünür. **Telefonunun kendi arama tuşları altta açık kalır**; telefon uygulamanı değiştirmen gerekmez. Fotoğrafın renkleri tuşların üzerinden saydam olarak ekranın altına kadar iner; istersen kapatabilirsin. Arama bitene kadar kalır, ✕ ile kapatılır, yüksekliği ayarlanabilir.
+- **Aramada büyük fotoğraf:** Rehberinde fotoğrafı olan biri arayınca veya sen onu arayınca fotoğrafı ve adı ekranın üst kısmında görünür. **Telefonunun kendi arama tuşları altta açık kalır**; telefon uygulamanı değiştirmen gerekmez. Tuşlar ve hazır mesajlar, fotoğrafın önünde duran bir kart gibi kendi renklerinde görünür. Tuş takımını veya mesajları açınca fotoğraf üstte bir şeride küçülür; şeride dokununca yeniden büyür. Arama bitene kadar kalır, ✕ ile kapatılır, yüksekliği ayarlanabilir.
 - **Aylık güncelleme (isteğe bağlı):** Değişen WhatsApp fotoğraflarını ayda bir yeniler, kendi koyduğun fotoğraflara dokunmaz.
 - **Daha temiz görüntü:** Fotoğraf, telefonda kaliteli bir yöntemle büyütülür. Yapay zekâ kullanılmaz, yüzler değiştirilmez.
 
@@ -74,7 +75,8 @@ Fotoğraflar kişilerin kendi verisidir. Yalnızca kendi rehberin için, kişise
 
 - WhatsApp fotoğrafları genellikle en fazla 640×640 pikseldir; daha fazla ayrıntı elde edilemez.
 - Aylık güncelleme kapalıysa yeni fotoğraflar için **Fotoğrafları getir** demek gerekir.
-- Android, fotoğrafın telefon tuşlarının arkasına konmasına izin vermez. Bu yüzden fotoğraf üst kısımda durur, altta yalnızca saydam bir devamı görünür ve tuşlar biraz soluk kalır.
+- Android, fotoğrafın telefon tuşlarının arkasına konmasına izin vermez. Bu yüzden tuşların olduğu alan açık bırakılır; fotoğraf üstte ve kenarlarda görünür, tuşların arasında görünmez.
+- Android, hangi tuşa dokunduğunu uygulamaya söylemez. Bu yüzden boş bir yere dokunmak da fotoğrafı küçültebilir; tuş takımını kapatınca kendiliğinden büyümez, şeride dokunman gerekir.
 - Fotoğraf açıkken telefonun "aranıyor" yazısı ve konuşma süresi altında kalır; ✕ ile fotoğrafı kapatınca görünür.
 - Az sayıda telefonda denendi. Xiaomi gibi bazı markalar kilit ekranında göstermek veya arka planda çalışmak için ek izin isteyebilir.
 - WhatsApp'ın yapacağı bir değişiklik fotoğraf getirmeyi bozabilir.

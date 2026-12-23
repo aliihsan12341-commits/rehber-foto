@@ -2,6 +2,7 @@ package de.picsync.app
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -9,6 +10,8 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.media.AudioManager
+import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
 import android.telephony.TelephonyManager
@@ -28,6 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -35,7 +39,7 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi", application = Application::class)
 class CallScreenTest {
-    private companion object { const val HEIGHT = 2673 * CallPhoto.DEFAULT_HEIGHT / 100 }
+    private companion object { const val HEIGHT = 2673 * 45 / 100 }
 
     private val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
 
@@ -112,8 +116,6 @@ class CallScreenTest {
         assertTrue("no gap to the photo", lower.y < params().height)
         assertEquals("down to the last line", screen, lower.y + lower.height)
         assertTrue("Android blocks touches above 0.8, was ${lower.alpha}", lower.alpha <= 0.8f)
-        // Measured on One UI 8 and 8.5: the first button starts at 46 % of the screen.
-        assertTrue(params().height <= screen * 46 / 100)
     }
 
     @Test fun continuationCanBeSwitchedOff() {
@@ -125,7 +127,7 @@ class CallScreenTest {
         assertEquals(0, overlays().size)
     }
 
-    @Test fun continuationIsWeakOverTheButtonsAndMatchesThePhotosColours() {
+    @Test fun buttonsAndMessagesLieUntouchedInFrontOfThePhoto() {
         val fade = 168
         val v = CallOverlay(activity, Caller("A", "1", photo())).buildLower(HEIGHT, 2673)
         val h = 2673 - HEIGHT + fade
@@ -133,10 +135,40 @@ class CallScreenTest {
         val b = Bitmap.createBitmap(1233, h, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(b))
         assertEquals("solid behind the photo's edge", 255, Color.alpha(b.getPixel(600, 10)))
-        for (y in listOf(fade * 3 / 2 + 5, h / 2, h - 2)) assertTrue("row $y", Color.alpha(b.getPixel(600, y)) in 80..110)
-        val left = b.getPixel(20, h / 2)
-        val right = b.getPixel(1210, h / 2)
+        // Samsung's outermost contents: the panel at 7 % of the width, "send message" in the last lines.
+        for (x in listOf(1233 * 7 / 100, 600, 1233 * 93 / 100)) for (y in listOf(fade + 100, h / 2, h - 2)) {
+            assertEquals("nothing may cover $x,$y", 0, Color.alpha(b.getPixel(x, y)))
+        }
+        assertEquals("first line in the middle", 0, Color.alpha(b.getPixel(600, fade + 2)))
+        val left = b.getPixel(10, h / 2)
+        val right = b.getPixel(1222, h / 2)
+        assertEquals("photo goes on beside the card", 255, Color.alpha(left) and Color.alpha(right))
         assertTrue("sides keep their own colour", Color.red(right) > Color.red(left) + 40)
+    }
+
+    @Test fun defaultHeightLeavesSamsungsButtonsFree() {
+        ReflectionHelpers.setStaticField(Build::class.java, "MANUFACTURER", "samsung")
+        // Measured on One UI 8, 8.5 and a Galaxy S25: the first button starts at 46 % of the screen.
+        assertTrue(CallPhoto.defaultHeight() <= 45)
+        // Its keypad starts at 21 %.
+        assertTrue(CallPhoto.smallHeight() <= 21)
+        ReflectionHelpers.setStaticField(Build::class.java, "MANUFACTURER", "Google")
+        assertEquals(55, CallPhoto.defaultHeight())
+    }
+
+    @Test fun heightSavedByAnOlderVersionCannotHideTheButtons() {
+        for ((maker, expected) in listOf("samsung" to 45, "Google" to 55)) {
+            ReflectionHelpers.setStaticField(Build::class.java, "MANUFACTURER", maker)
+            activity.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putInt("call_photo_height", 70).commit()
+            assertEquals(maker, expected, CallPhoto.heights().last)
+            for (outgoing in listOf(true, false)) {
+                watch(outgoing)
+                state(if (outgoing) TelephonyManager.CALL_STATE_OFFHOOK else TelephonyManager.CALL_STATE_RINGING)
+                assertEquals("$maker outgoing=$outgoing", expected.toFloat(), percent(), 0.1f)
+                state(TelephonyManager.CALL_STATE_IDLE)
+            }
+        }
+        ReflectionHelpers.setStaticField(Build::class.java, "MANUFACTURER", "Google")
     }
 
     @Test fun lowerEdgeFadesAndNothingIsDrawnBelow() {
@@ -207,6 +239,72 @@ class CallScreenTest {
         assertEquals(0, overlays().size)
         state(TelephonyManager.CALL_STATE_OFFHOOK)
         assertEquals(0, overlays().size)
+    }
+
+    /** What Android reports when the user presses something in the phone app. */
+    private fun touchPhoneApp(waitMs: Long = 2_000) {
+        val now = SystemClock.uptimeMillis()
+        overlays().single().dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(waitMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun percent() = params().height * 100f / activity.windowManager.maximumWindowMetrics.bounds.height()
+
+    @Test fun keypadGetsRoomAndTouchingTheSmallPhotoEnlargesIt() {
+        watch(outgoing = true)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        assertEquals(CallPhoto.defaultHeight().toFloat(), percent(), 0.1f)
+        touchPhoneApp()
+        assertEquals(CallPhoto.smallHeight().toFloat(), percent(), 0.1f)
+        repeat(5) { touchPhoneApp() }
+        assertEquals("stays small while typing", CallPhoto.smallHeight().toFloat(), percent(), 0.1f)
+        touchPhoneApp(waitMs = 300)
+        overlays().single().performClick()
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+        assertEquals("the last key does not shrink it again", CallPhoto.defaultHeight().toFloat(), percent(), 0.1f)
+        state(TelephonyManager.CALL_STATE_IDLE)
+        assertEquals(0, overlays().size)
+    }
+
+    @Test fun muteAndSpeakerDoNotMoveThePhoto() {
+        val audio = activity.getSystemService(AudioManager::class.java)
+        watch(outgoing = true)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        for (muted in listOf(true, false)) {
+            touchPhoneApp(waitMs = 50)
+            audio.isMicrophoneMute = muted
+            shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS)
+            assertEquals("mute=$muted", CallPhoto.defaultHeight().toFloat(), percent(), 0.1f)
+        }
+        for (action in listOf(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED, AudioManager.ACTION_SPEAKERPHONE_STATE_CHANGED)) {
+            shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.SECONDS)
+            // The phone was faster than the message about the touch.
+            activity.sendBroadcast(Intent(action))
+            shadowOf(Looper.getMainLooper()).idle()
+            touchPhoneApp()
+            assertEquals(action, CallPhoto.defaultHeight().toFloat(), percent(), 0.1f)
+        }
+    }
+
+    @Test fun answeringKeepsItLargeAndMessagesGetRoom() {
+        watch(outgoing = false)
+        state(TelephonyManager.CALL_STATE_RINGING)
+        touchPhoneApp(waitMs = 1_000)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+        assertEquals("answered", CallPhoto.defaultHeight().toFloat(), percent(), 0.1f)
+        state(TelephonyManager.CALL_STATE_IDLE)
+
+        watch(outgoing = false)
+        state(TelephonyManager.CALL_STATE_RINGING)
+        touchPhoneApp()
+        assertEquals("message list open", CallPhoto.smallHeight().toFloat(), percent(), 0.1f)
+        state(TelephonyManager.CALL_STATE_OFFHOOK)
+        assertEquals("answered after all", CallPhoto.defaultHeight().toFloat(), percent(), 0.1f)
+        touchPhoneApp(waitMs = 300)
+        state(TelephonyManager.CALL_STATE_IDLE)
+        shadowOf(Looper.getMainLooper()).idleFor(3, TimeUnit.SECONDS)
+        assertEquals("hanging up leaves nothing", 0, overlays().size)
     }
 
     @Test fun leavingTheCallScreenClosesIt() {

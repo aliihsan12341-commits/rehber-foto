@@ -1,11 +1,16 @@
 package de.picsync.app
 
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.telecom.Call
 import android.telecom.CallScreeningService
@@ -14,6 +19,7 @@ import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import kotlin.concurrent.thread
 
 /**
@@ -56,9 +62,19 @@ object CallPhoto {
     private const val KEY_IN_USE = "call_photo_in_use"
     private const val KEY_HEIGHT = "call_photo_height"
     private const val KEY_TO_BOTTOM = "call_photo_to_bottom"
-    /** Samsung's buttons start at 47 % of the screen. Profile photos are square, so this shows nearly all of one. */
-    const val DEFAULT_HEIGHT = 45
-    val HEIGHTS = 30..70
+    /**
+     * Samsung's buttons and messages start at 46 % of the screen. Others start lower, and Google's
+     * phone app has a round picture down to 53 % that would otherwise stick out below the photo.
+     */
+    fun defaultHeight() = if (isSamsung()) 45 else 55
+
+    /** Never larger than what leaves the buttons free. Up to 0.6.3 it could be set to 70 %, which hid Samsung's upper row. */
+    fun heights() = 30..defaultHeight()
+
+    /** Small photo while the keypad is open. Samsung's keypad starts at 21 % of the screen, Google's at 24 %. */
+    fun smallHeight() = if (isSamsung()) 20 else 23
+
+    private fun isSamsung() = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
 
     private fun prefs(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -78,24 +94,28 @@ object CallPhoto {
     fun setToBottom(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_TO_BOTTOM, on).apply()
 
     /** Part of the screen the photo covers, from the top. */
-    fun heightPercent(context: Context) = prefs(context).getInt(KEY_HEIGHT, DEFAULT_HEIGHT).coerceIn(HEIGHTS)
+    fun heightPercent(context: Context) = prefs(context).getInt(KEY_HEIGHT, defaultHeight()).coerceIn(heights())
     fun setHeightPercent(context: Context, percent: Int) = prefs(context).edit().putInt(KEY_HEIGHT, percent).apply()
 }
 
 /**
  * Shows the overlay once the call is under way AND the photo is loaded. It stays until the call ends,
  * the user closes it with the ✕ or leaves the call screen, or somebody else calls in between.
+ * It makes room while the user is busy with the phone's keypad or messages.
  * All state is touched on the main thread only.
  */
 internal class CallWatcher(private val context: Context, private val outgoing: Boolean) {
     private val main = Handler(Looper.getMainLooper())
     private val telephony = context.getSystemService(TelephonyManager::class.java)
+    private val audio = context.getSystemService(AudioManager::class.java)
     private var overlay: CallOverlay? = null
     private var caller: Caller? = null
     private var active = false
     private var answered = false
     private var finished = false
     private var unregister: () -> Unit = {}
+    private var unwatchSound: () -> Unit = {}
+    private var soundChangedAt = -NO_CALL_TIMEOUT_MS
 
     fun start() = main.post {
         try {
@@ -123,7 +143,11 @@ internal class CallWatcher(private val context: Context, private val outgoing: B
             TelephonyManager.CALL_STATE_RINGING -> if (outgoing || answered) finish() else activate()
             TelephonyManager.CALL_STATE_OFFHOOK -> when {
                 outgoing -> activate()
-                active -> answered = true
+                active -> {
+                    answered = true
+                    keepLarge()
+                    overlay?.enlarge()
+                }
                 // A second call while talking: leave the phone's own screen alone.
                 else -> finish()
             }
@@ -140,15 +164,70 @@ internal class CallWatcher(private val context: Context, private val outgoing: B
     private fun showIfReady() {
         val c = caller ?: return
         if (finished || !active || overlay != null) return
-        overlay = CallOverlay(context, c, onClosed = ::finish).also {
-            if (!it.show()) finish()
+        overlay = CallOverlay(context, c, onClosed = ::finish, onTouchedElsewhere = ::onPhoneTouched, onEnlarged = ::keepLarge).also {
+            if (it.show()) watchSound() else finish()
         }
     }
+
+    private val soundReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) = onSoundChanged()
+    }
+
+    private fun onSoundChanged() {
+        soundChangedAt = SystemClock.uptimeMillis()
+    }
+
+    private fun watchSound() {
+        val filter = IntentFilter(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) filter.addAction(AudioManager.ACTION_SPEAKERPHONE_STATE_CHANGED)
+        // Sent by the system itself, which counts as another app.
+        ContextCompat.registerReceiver(context, soundReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        var unlisten = {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val listener = AudioManager.OnCommunicationDeviceChangedListener { onSoundChanged() }
+            audio.addOnCommunicationDeviceChangedListener(context.mainExecutor, listener)
+            unlisten = { audio.removeOnCommunicationDeviceChangedListener(listener) }
+        }
+        unwatchSound = {
+            context.unregisterReceiver(soundReceiver)
+            unlisten()
+        }
+    }
+
+    /**
+     * Which button it was is not known. If neither the sound nor the call changes, it was none of mute,
+     * speaker, answer or hang up, so probably the keypad or a message, which open where the photo is.
+     */
+    private fun onPhoneTouched() {
+        val before = sound()
+        val touched = SystemClock.uptimeMillis()
+        main.removeCallbacksAndMessages(MAKE_ROOM)
+        val wait = if (outgoing || answered) MAKE_ROOM_MS else MAKE_ROOM_RINGING_MS
+        main.postAtTime({
+            // The phone may have been faster than the message about the touch.
+            if (sound() == before && soundChangedAt < touched - TOUCH_DELAY_MS) overlay?.shrink()
+        }, MAKE_ROOM, touched + wait)
+    }
+
+    /** A key pressed just before must not shrink it again. */
+    private fun keepLarge() = main.removeCallbacksAndMessages(MAKE_ROOM)
+
+    private fun sound(): List<Any?> = listOf(
+        audio.isMicrophoneMute,
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audio.communicationDevice?.type
+        } else {
+            @Suppress("DEPRECATION")
+            audio.isSpeakerphoneOn to audio.isBluetoothScoOn
+        },
+    )
 
     private fun finish() {
         if (finished) return
         finished = true
         unregister()
+        unwatchSound()
+        main.removeCallbacksAndMessages(MAKE_ROOM)
         overlay?.dismiss()
         overlay = null
         caller = null
@@ -176,5 +255,11 @@ internal class CallWatcher(private val context: Context, private val outgoing: B
 
     private companion object {
         const val NO_CALL_TIMEOUT_MS = 10_000L
+        val MAKE_ROOM = Any()
+        const val TOUCH_DELAY_MS = 250L
+        /** Long enough for the phone to switch the sound or to hang up. */
+        const val MAKE_ROOM_MS = 900L
+        /** Answering takes longer: slide, then the connection. */
+        const val MAKE_ROOM_RINGING_MS = 1_500L
     }
 }

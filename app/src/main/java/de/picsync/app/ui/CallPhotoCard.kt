@@ -136,12 +136,12 @@ private fun CallPhotoSettings(contacts: ContactRepository) {
             value = height.toFloat(),
             onValueChange = { height = it.roundToInt() },
             onValueChangeFinished = { CallPhoto.setHeightPercent(context, height) },
-            valueRange = CallPhoto.HEIGHTS.first.toFloat()..CallPhoto.HEIGHTS.last.toFloat(),
+            valueRange = CallPhoto.heights().first.toFloat()..CallPhoto.heights().last.toFloat(),
         )
         Text("Arama tuşlarının üstünü kapatıyorsa azalt.", style = MaterialTheme.typography.bodySmall)
     }
 
-    ToggleRow("Fotoğrafı ekranın altına kadar uzat", "Tuşlar fotoğrafın içinden görünür. Tuşlar zor seçiliyorsa kapat.", toBottom) {
+    ToggleRow("Fotoğrafı ekranın altına kadar uzat", "Tuşlar ve mesajlar fotoğrafın önünde, kendi renklerinde durur.", toBottom) {
         toBottom = it
         CallPhoto.setToBottom(context, it)
     }

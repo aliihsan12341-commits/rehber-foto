@@ -4,21 +4,19 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.view.View
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
  * Carries the photo on to the bottom of the screen: its lowest part mirrored and strongly blurred, so
- * the colours go on without cutting or stretching the face. Thin right below the photo already,
- * because the phone's own buttons lie underneath and have to stay easy to see.
+ * the colours go on without cutting or stretching the face. The area of the phone's own buttons and
+ * messages is left out completely: it lies in front of the photo like a card, in its own colours.
  */
 @SuppressLint("ViewConstructor")
 internal class PhotoContinuation(
@@ -31,20 +29,17 @@ internal class PhotoContinuation(
 ) : View(context) {
     private val colours = blur(sketch(photo))
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val thin = Paint().apply {
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        shader = LinearGradient(
-            0f, overlap / 2f, 0f, overlap * 1.5f,
-            0xFF000000.toInt(), (THIN * 255).roundToInt() shl 24, Shader.TileMode.CLAMP,
-        )
-    }
+    private val cut = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         val layer = canvas.saveLayer(0f, 0f, w, h, null)
         canvas.drawBitmap(colours, null, RectF(0f, 0f, w, h), smooth)
-        canvas.drawRect(0f, 0f, w, h, thin)
+        val side = dp(CARD_SIDE_DP).toFloat()
+        val corner = dp(CARD_CORNER_DP).toFloat()
+        // Down to the very edge: "send message" is the last line of Samsung's incoming call screen.
+        canvas.drawRoundRect(RectF(side, overlap.toFloat(), w - side, h + corner), corner, corner, cut)
         canvas.restoreToCount(layer)
     }
 
@@ -102,7 +97,7 @@ internal class PhotoContinuation(
         const val SKETCH_WIDTH = 48
         const val BLUR_RADIUS = 3
         const val BLUR_PASSES = 3
-        /** Strength in the area of the buttons, on top of the window's own see-through value. */
-        const val THIN = 0.38f
+        const val CARD_SIDE_DP = 12
+        const val CARD_CORNER_DP = 32
     }
 }
